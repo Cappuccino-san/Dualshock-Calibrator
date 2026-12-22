@@ -1,2 +1,2 @@
-hidapi>=0.14.0
+hidapi>=0.16.0
 vgamepad>=0.1.0
