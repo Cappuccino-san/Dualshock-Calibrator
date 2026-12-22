@@ -1,12 +1,12 @@
 # DualShock 4 AI Calibrator
 
-[[https://github.com/Cappuccino-san/Dualshock-Calibrator/actions/workflows/ci.yml/badge.svg?branch=main]](https://github.com/Cappuccino-san/Dualshock-Calibrator/actions/workflows/ci.yml)
-[[https://img.shields.io/github/v/release/Cappuccino-san/Dualshock-Calibrator]](https://github.com/Cappuccino-san/Dualshock-Calibrator/releases)
-[[https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white]](https://www.typescriptlang.org/)
-[[https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black]](https://react.dev/)
-[[https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white]](https://www.python.org/)
-[[https://img.shields.io/badge/WebHID-USB_250Hz-06B6D4]](https://developer.mozilla.org/en-US/docs/Web/API/WebHID_API)
-[[https://img.shields.io/badge/License-MIT-10B981.svg]](LICENSE)
+[![Badge](https://github.com/Cappuccino-san/Dualshock-Calibrator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Cappuccino-san/Dualshock-Calibrator/actions/workflows/ci.yml)
+[![Badge](https://img.shields.io/github/v/release/Cappuccino-san/Dualshock-Calibrator)](https://github.com/Cappuccino-san/Dualshock-Calibrator/releases)
+[![Badge](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Badge](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Badge](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Badge](https://img.shields.io/badge/WebHID-USB_250Hz-06B6D4)](https://developer.mozilla.org/en-US/docs/Web/API/WebHID_API)
+[![Badge](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 
 A local-first **PlayStation 4 (DualShock 4) hardware calibration GUI, on-device AI stick-drift analyzer, and Windows live filter companion**. It combines genuine Sony WebHID volatile-RAM & NVS flash calibration (`SET 0x90` / `SET 0xA0`) with a 14-feature telemetry classifier, optimal elliptical deadzone calculator, DS4Windows/Steam exporters, and a 250 Hz `ViGEmBus` live companion.
 
