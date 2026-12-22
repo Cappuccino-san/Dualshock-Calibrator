@@ -1,0 +1,30 @@
+{
+  "name": "dualshock-ai-calibrator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite apps/web --port 5173",
+    "build": "tsc -p packages/core/tsconfig.json && tsc -p apps/web/tsconfig.json --noEmit && vite build apps/web",
+    "preview": "vite preview apps/web --port 4173",
+    "test": "vitest run --config packages/core/vitest.config.ts",
+    "typecheck": "tsc -p packages/core/tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.14",
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@types/w3c-web-hid": "^1.0.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.14",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vitest": "^3.1.1"
+  }
+}

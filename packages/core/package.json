@@ -1,0 +1,23 @@
+{
+  "name": "@ds4-ai/core",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/w3c-web-hid": "^1.0.5",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

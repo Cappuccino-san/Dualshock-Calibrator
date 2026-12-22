@@ -1,0 +1,35 @@
+# Dependencies & environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+
+# Build & test outputs
+dist/
+apps/web/dist/
+packages/core/dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Secrets & local config
+.env
+.env.*
+*.pem
+*.key
+
+# Local user diagnostic exports & logs
+diagnostics/
+data/profiles/*.json
+data/profiles/*.xml
+*.log
+
+# OS & editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
