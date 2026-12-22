@@ -48,4 +48,5 @@ jobs:
           python-version: "3.13"
 
       - name: Run companion unit tests
-        run: python -m unittest discover -s apps/companion/tests -v
+        working-directory: apps/companion
+        run: python -m unittest discover -s tests -v
