@@ -45,6 +45,7 @@ jobs:
     name: Package Windows Companion & Publish Release
     needs: verify
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -67,9 +68,12 @@ jobs:
 
       - name: Install companion dependencies & PyInstaller
         working-directory: apps/companion
+        env:
+          VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install --only-binary=:all: hidapi pystray Pillow pyinstaller
+          pip install "vgamepad>=0.2.0"
 
       - name: Build standalone Windows companion executable
         run: python apps/companion/build_exe.py
