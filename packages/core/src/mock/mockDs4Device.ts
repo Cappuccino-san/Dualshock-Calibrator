@@ -3,9 +3,11 @@ import {
   CALIB_DEVICE,
   DS4_PRODUCT_IDS,
   DS4_REPORT_IDS,
+  DUALSENSE_REPORT_IDS,
   SONY_VENDOR_ID,
   STICK_CALIB_TARGET,
   denormalizeAxis,
+  parseDualSenseInputReport01,
   parseInputReport01,
   type TelemetryFrame,
 } from '../hid/ds4Protocol.js';
@@ -28,6 +30,7 @@ export interface MockDs4Options {
   pollingRateHz?: number;
   simulateClone?: boolean;
   batteryPct?: number;
+  model?: 'DS4_V2' | 'DUALSENSE';
 }
 
 interface StickDriftModel {
@@ -78,6 +81,7 @@ export class MockDs4Device implements IDS4Device {
   private pollingRateHz: number;
   private simulateClone: boolean;
   private batteryPct: number;
+  private model: 'DS4_V2' | 'DUALSENSE';
   private connected = false;
   private timer: ReturnType<typeof setInterval> | null = null;
 
@@ -108,6 +112,7 @@ export class MockDs4Device implements IDS4Device {
     this.pollingRateHz = options.pollingRateHz ?? 250;
     this.simulateClone = options.simulateClone ?? false;
     this.batteryPct = options.batteryPct ?? 85;
+    this.model = options.model ?? 'DS4_V2';
   }
 
   setPreset(preset: MockDriftPreset): void {
@@ -178,25 +183,28 @@ export class MockDs4Device implements IDS4Device {
 
   getDeviceInfo(): DeviceInfo | null {
     if (!this.connected) return null;
+    const isDualSense = this.model === 'DUALSENSE';
     return {
       vendorId: this.simulateClone ? 0x1234 : SONY_VENDOR_ID,
-      productId: DS4_PRODUCT_IDS.DS4_V2,
+      productId: isDualSense ? DS4_PRODUCT_IDS.DUALSENSE : DS4_PRODUCT_IDS.DS4_V2,
       productName: this.simulateClone
         ? 'Generic Third-Party Gamepad (Mock Clone)'
-        : `Sony DualShock 4 v2 (Mock: ${this.preset})`,
-      model: this.simulateClone ? 'UNKNOWN' : 'DS4_V2',
+        : isDualSense
+          ? `Sony DualSense (Mock: ${this.preset})`
+          : `Sony DualShock 4 v2 (Mock: ${this.preset})`,
+      model: this.simulateClone ? 'UNKNOWN' : this.model,
       transport: 'mock',
       isConnected: this.connected,
     };
   }
 
   async sendFeatureReport(reportId: number, data: Uint8Array): Promise<void> {
-    if (!this.connected) throw new Error('Mock DS4 not connected');
+    if (!this.connected) throw new Error('Mock controller not connected');
     if (this.simulateClone) throw new Error('Clone controller rejected SET feature report');
 
     this.sentReports.push({ reportId, data: Array.from(data) });
 
-    // Handle SET 0xA0 NVS Unlock / Lock
+    // Handle DS4 SET 0xA0 NVS Unlock / Lock
     if (reportId === DS4_REPORT_IDS.SET_TEST_COMMAND && data.length >= 3) {
       if (
         data[0] === 0x0a &&
@@ -207,7 +215,6 @@ export class MockDs4Device implements IDS4Device {
         data[5] === 0x89
       ) {
         this.nvsUnlocked = true;
-        // Unlocking permanent flash-mirror commits current RAM trim to NVS
         this.nvsTrim = { ...this.ramTrim };
       } else if (data[0] === 0x0a && data[1] === 0x01 && data[2] === 0x00) {
         this.nvsUnlocked = false;
@@ -215,8 +222,31 @@ export class MockDs4Device implements IDS4Device {
       return;
     }
 
-    // Handle SET 0x90 Calibration Commands
-    if (reportId === DS4_REPORT_IDS.SET_CALIBRATION_COMMAND && data.length >= 3) {
+    // Handle DualSense SET 0x80 NVS Unlock / Lock
+    if (reportId === DUALSENSE_REPORT_IDS.SET_NVS_COMMAND && data.length >= 2) {
+      if (
+        data.length >= 6 &&
+        data[0] === 0x03 &&
+        data[1] === 0x02 &&
+        data[2] === 0x65 &&
+        data[3] === 0x32 &&
+        data[4] === 0x40 &&
+        data[5] === 0x0c
+      ) {
+        this.nvsUnlocked = true;
+        this.nvsTrim = { ...this.ramTrim };
+      } else if (data[0] === 0x03 && data[1] === 0x01) {
+        this.nvsUnlocked = false;
+      }
+      return;
+    }
+
+    // Handle DS4 SET 0x90 or DualSense SET 0x82 Calibration Commands
+    if (
+      (reportId === DS4_REPORT_IDS.SET_CALIBRATION_COMMAND ||
+        reportId === DUALSENSE_REPORT_IDS.SET_CALIBRATION_COMMAND) &&
+      data.length >= 3
+    ) {
       const [action, device, target] = data;
       if (device === CALIB_DEVICE.ANALOG_STICK) {
         if (action === CALIB_ACTION.START) {
@@ -258,7 +288,7 @@ export class MockDs4Device implements IDS4Device {
   }
 
   async receiveFeatureReport(reportId: number): Promise<DataView> {
-    if (!this.connected) throw new Error('Mock DS4 not connected');
+    if (!this.connected) throw new Error('Mock controller not connected');
     if (this.simulateClone) throw new Error('Clone controller does not support Sony feature reports');
 
     if (reportId === DS4_REPORT_IDS.GET_FIRM_INFO) {
@@ -273,6 +303,19 @@ export class MockDs4Device implements IDS4Device {
       return view;
     }
 
+    if (reportId === DUALSENSE_REPORT_IDS.GET_FIRM_INFO) {
+      const buf = new Uint8Array(64);
+      buf[0] = DUALSENSE_REPORT_IDS.GET_FIRM_INFO;
+      const enc = new TextEncoder();
+      buf.set(enc.encode('Jul  4 2025'), 1);
+      buf.set(enc.encode('10:10:32'), 12);
+      const view = new DataView(buf.buffer);
+      view.setUint16(20, 0x0002, true);
+      view.setUint32(24, 0x00000314, true);
+      view.setUint32(28, 0x00010520, true);
+      return view;
+    }
+
     if (reportId === DS4_REPORT_IDS.GET_CALIB_FLAG) {
       const buf = new Uint8Array([DS4_REPORT_IDS.GET_CALIB_FLAG, 0x03, 0x00, 0x03, 0x00]);
       return new DataView(buf.buffer);
@@ -280,7 +323,8 @@ export class MockDs4Device implements IDS4Device {
 
     if (
       reportId === DS4_REPORT_IDS.GET_CALIBRATION_STATE ||
-      reportId === DS4_REPORT_IDS.GET_CALIBRATION_RESULT
+      reportId === DS4_REPORT_IDS.GET_CALIBRATION_RESULT ||
+      reportId === DUALSENSE_REPORT_IDS.GET_CALIBRATION_STATE
     ) {
       const buf = new Uint8Array([
         reportId,
@@ -289,6 +333,7 @@ export class MockDs4Device implements IDS4Device {
           ? STICK_CALIB_TARGET.CENTER
           : this.calibTarget,
         0x01,
+        0xff,
       ]);
       return new DataView(buf.buffer);
     }
@@ -366,10 +411,17 @@ export class MockDs4Device implements IDS4Device {
     reportBytes[1] = denormalizeAxis(ly);
     reportBytes[2] = denormalizeAxis(rx);
     reportBytes[3] = denormalizeAxis(ry);
-    const levelNibble = Math.min(11, Math.round((this.batteryPct / 100) * 11));
-    reportBytes[29] = 0x10 | levelNibble;
 
     this.lastTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+    if (this.model === 'DUALSENSE') {
+      const levelNibble = Math.min(10, Math.round((this.batteryPct / 100) * 10));
+      reportBytes[52] = 0x10 | levelNibble;
+      return parseDualSenseInputReport01(new DataView(reportBytes.buffer), this.lastTickMs, false);
+    }
+
+    const levelNibble = Math.min(11, Math.round((this.batteryPct / 100) * 11));
+    reportBytes[29] = 0x10 | levelNibble;
     return parseInputReport01(new DataView(reportBytes.buffer), this.lastTickMs, false);
   }
 }

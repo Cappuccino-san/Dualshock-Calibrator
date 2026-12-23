@@ -2,6 +2,7 @@ import {
   DS4_PRODUCT_IDS,
   DS4_REPORT_IDS,
   SONY_VENDOR_ID,
+  parseDualSenseInputReport01,
   parseInputReport01,
   type TelemetryFrame,
 } from './ds4Protocol.js';
@@ -21,7 +22,7 @@ export type InputFrameListener = (frame: TelemetryFrame) => void;
 export type DisconnectListener = () => void;
 
 /**
- * Transport-agnostic DualShock 4 HID interface.
+ * Transport-agnostic PlayStation (DS4 / DualSense) HID interface.
  * Implemented by WebHidDs4Device (real USB hardware) and MockDs4Device (unit tests & simulator).
  */
 export interface IDS4Device {
@@ -47,7 +48,7 @@ export function isWebHidSupported(): boolean {
 }
 
 /**
- * Browser WebHID driver for official Sony DualShock 4 controllers over USB.
+ * Browser WebHID driver for official Sony DualShock 4 & DualSense controllers over USB.
  */
 export class WebHidDs4Device implements IDS4Device {
   private device: HIDDevice | null = null;
@@ -62,7 +63,10 @@ export class WebHidDs4Device implements IDS4Device {
   private handleInputReport = (event: HIDInputReportEvent): void => {
     if (event.reportId !== DS4_REPORT_IDS.INPUT_USB) return;
     try {
-      const frame = parseInputReport01(event.data, performance.now(), false);
+      const isDualSense = this.device?.productId === DS4_PRODUCT_IDS.DUALSENSE;
+      const frame = isDualSense
+        ? parseDualSenseInputReport01(event.data, performance.now(), false)
+        : parseInputReport01(event.data, performance.now(), false);
       for (const listener of this.frameListeners) {
         listener(frame);
       }
@@ -93,20 +97,23 @@ export class WebHidDs4Device implements IDS4Device {
       selected = paired.find(
         (d) =>
           d.vendorId === SONY_VENDOR_ID &&
-          (d.productId === DS4_PRODUCT_IDS.DS4_V1 || d.productId === DS4_PRODUCT_IDS.DS4_V2)
+          (d.productId === DS4_PRODUCT_IDS.DS4_V1 ||
+            d.productId === DS4_PRODUCT_IDS.DS4_V2 ||
+            d.productId === DS4_PRODUCT_IDS.DUALSENSE)
       );
       if (!selected) {
-        throw new Error('No previously paired DualShock 4 detected.');
+        throw new Error('No previously paired DualShock 4 or DualSense detected.');
       }
     } else {
       const devices = await navigator.hid.requestDevice({
         filters: [
           { vendorId: SONY_VENDOR_ID, productId: DS4_PRODUCT_IDS.DS4_V1 },
           { vendorId: SONY_VENDOR_ID, productId: DS4_PRODUCT_IDS.DS4_V2 },
+          { vendorId: SONY_VENDOR_ID, productId: DS4_PRODUCT_IDS.DUALSENSE },
         ],
       });
       if (devices.length === 0) {
-        throw new Error('No DualShock 4 controller selected.');
+        throw new Error('No DualShock 4 or DualSense controller selected.');
       }
       selected = devices[0];
     }
@@ -121,7 +128,7 @@ export class WebHidDs4Device implements IDS4Device {
 
     const info = this.getDeviceInfo();
     if (!info) {
-      throw new Error('Failed to read DualShock 4 device info after opening.');
+      throw new Error('Failed to read controller device info after opening.');
     }
     return info;
   }
@@ -148,11 +155,13 @@ export class WebHidDs4Device implements IDS4Device {
 
   getDeviceInfo(): DeviceInfo | null {
     if (!this.device) return null;
+    const model = identifyModel(this.device.vendorId, this.device.productId);
+    const defaultName = model === 'DUALSENSE' ? 'Sony DualSense' : 'Sony DualShock 4';
     return {
       vendorId: this.device.vendorId,
       productId: this.device.productId,
-      productName: this.device.productName || 'Sony DualShock 4',
-      model: identifyModel(this.device.vendorId, this.device.productId),
+      productName: this.device.productName || defaultName,
+      model,
       transport: 'webhid',
       isConnected: this.device.opened,
     };

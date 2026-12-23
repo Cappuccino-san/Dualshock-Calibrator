@@ -1,8 +1,10 @@
 import {
   DS4_PRODUCT_IDS,
   DS4_REPORT_IDS,
+  DUALSENSE_REPORT_IDS,
   SONY_VENDOR_ID,
   parseCalibFlags10,
+  parseDualSenseFirmwareInfo20,
   parseFirmwareInfoA3,
   type CalibFlags,
   type FirmwareInfo,
@@ -12,6 +14,7 @@ import type { IDS4Device } from './ds4Device.js';
 export type AuthenticityStatus =
   | 'GENUINE_DS4_V1'
   | 'GENUINE_DS4_V2'
+  | 'GENUINE_DUALSENSE'
   | 'UNSUPPORTED_MODEL'
   | 'POSSIBLE_CLONE';
 
@@ -24,8 +27,8 @@ export interface HardwareVerificationResult {
 }
 
 /**
- * Verifies whether the connected controller is an authentic Sony DualShock 4
- * capable of safely executing HID calibration feature reports (0x90 / 0xA0).
+ * Verifies whether the connected controller is an authentic Sony DualShock 4 (v1/v2)
+ * or Sony DualSense (0x0CE6) capable of safely executing HID calibration feature reports.
  * Clones or unsupported pads are locked into read-only diagnostic mode.
  */
 export async function verifyGenuineDs4(device: IDS4Device): Promise<HardwareVerificationResult> {
@@ -50,27 +53,65 @@ export async function verifyGenuineDs4(device: IDS4Device): Promise<HardwareVeri
     };
   }
 
-  if (
-    info.productId !== DS4_PRODUCT_IDS.DS4_V1 &&
-    info.productId !== DS4_PRODUCT_IDS.DS4_V2
-  ) {
+  const isDs4 =
+    info.productId === DS4_PRODUCT_IDS.DS4_V1 || info.productId === DS4_PRODUCT_IDS.DS4_V2;
+  const isDualSense = info.productId === DS4_PRODUCT_IDS.DUALSENSE;
+
+  if (!isDs4 && !isDualSense) {
     return {
       status: 'UNSUPPORTED_MODEL',
       allowHardwareCalibration: false,
       firmware: null,
       calibFlags: null,
-      reason: 'Model is not a DualShock 4 v1/v2. Hardware calibration disabled.',
+      reason: 'Model is not a DualShock 4 (v1/v2) or DualSense (0x0CE6). Hardware calibration disabled.',
     };
   }
 
   let firmware: FirmwareInfo | null = null;
   let calibFlags: CalibFlags | null = null;
 
+  if (isDualSense) {
+    try {
+      const fwReport = await device.receiveFeatureReport(DUALSENSE_REPORT_IDS.GET_FIRM_INFO);
+      const fwHasReportId =
+        fwReport.byteLength >= 32 && fwReport.getUint8(0) === DUALSENSE_REPORT_IDS.GET_FIRM_INFO;
+      firmware = parseDualSenseFirmwareInfo20(fwReport, fwHasReportId);
+    } catch {
+      return {
+        status: 'POSSIBLE_CLONE',
+        allowHardwareCalibration: false,
+        firmware: null,
+        calibFlags: null,
+        reason:
+          'Controller did not respond to Sony DualSense firmware query (GET 0x20). Likely a third-party clone; NVS writes locked.',
+      };
+    }
+
+    if (!firmware.buildDate || firmware.buildDate.length < 4) {
+      return {
+        status: 'POSSIBLE_CLONE',
+        allowHardwareCalibration: false,
+        firmware,
+        calibFlags: null,
+        reason: 'Missing Sony firmware build signature in GET 0x20. NVS writes locked.',
+      };
+    }
+
+    return {
+      status: 'GENUINE_DUALSENSE',
+      allowHardwareCalibration: true,
+      firmware,
+      calibFlags: null,
+      reason: `Verified authentic Sony DualSense (${firmware.buildDate}).`,
+    };
+  }
+
   try {
     const fwReport = await device.receiveFeatureReport(DS4_REPORT_IDS.GET_FIRM_INFO);
     // WebHID receiveFeatureReport includes Report ID in byte 0 on some platforms;
     // detect automatically if byte 0 equals 0xA3 and byteLength >= 49.
-    const fwHasReportId = fwReport.byteLength >= 49 && fwReport.getUint8(0) === DS4_REPORT_IDS.GET_FIRM_INFO;
+    const fwHasReportId =
+      fwReport.byteLength >= 49 && fwReport.getUint8(0) === DS4_REPORT_IDS.GET_FIRM_INFO;
     firmware = parseFirmwareInfoA3(fwReport, fwHasReportId);
   } catch {
     return {
@@ -115,3 +156,5 @@ export async function verifyGenuineDs4(device: IDS4Device): Promise<HardwareVeri
     reason: `Verified authentic Sony ${status === 'GENUINE_DS4_V1' ? 'DualShock 4 v1' : 'DualShock 4 v2'} (${firmware.buildDate}).`,
   };
 }
+
+export const verifyGenuineController = verifyGenuineDs4;

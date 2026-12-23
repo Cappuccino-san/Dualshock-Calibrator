@@ -2,10 +2,16 @@ import {
   CALIB_ACTION,
   CALIB_DEVICE,
   DS4_REPORT_IDS,
+  DUALSENSE_REPORT_IDS,
   STICK_CALIB_TARGET,
   buildCalibCommand,
+  buildDualSenseCalibCommand,
+  buildDualSenseNvsLockCommand,
+  buildDualSenseNvsUnlockCommand,
   buildNvsLockCommand,
   buildNvsUnlockCommand,
+  type CalibAction,
+  type StickCalibTarget,
   type TelemetryFrame,
 } from './ds4Protocol.js';
 import type { IDS4Device } from './ds4Device.js';
@@ -279,13 +285,66 @@ export class CalibrationFsm {
     });
   }
 
+  private isDualSense(): boolean {
+    return (
+      this.device.getDeviceInfo()?.model === 'DUALSENSE' ||
+      this.verification.status === 'GENUINE_DUALSENSE'
+    );
+  }
+
+  private controllerLabel(): string {
+    return this.isDualSense() ? 'DualSense' : 'DualShock 4';
+  }
+
+  private async sendCalibCmd(action: CalibAction, target: StickCalibTarget): Promise<void> {
+    if (this.isDualSense()) {
+      await this.device.sendFeatureReport(
+        DUALSENSE_REPORT_IDS.SET_CALIBRATION_COMMAND,
+        buildDualSenseCalibCommand(action, CALIB_DEVICE.ANALOG_STICK, target)
+      );
+    } else {
+      await this.device.sendFeatureReport(
+        DS4_REPORT_IDS.SET_CALIBRATION_COMMAND,
+        buildCalibCommand(action, CALIB_DEVICE.ANALOG_STICK, target)
+      );
+    }
+  }
+
+  private async sendNvsLock(): Promise<void> {
+    if (this.isDualSense()) {
+      await this.device.sendFeatureReport(
+        DUALSENSE_REPORT_IDS.SET_NVS_COMMAND,
+        buildDualSenseNvsLockCommand()
+      );
+    } else {
+      await this.device.sendFeatureReport(
+        DS4_REPORT_IDS.SET_TEST_COMMAND,
+        buildNvsLockCommand()
+      );
+    }
+  }
+
+  private async sendNvsUnlock(): Promise<void> {
+    if (this.isDualSense()) {
+      await this.device.sendFeatureReport(
+        DUALSENSE_REPORT_IDS.SET_NVS_COMMAND,
+        buildDualSenseNvsUnlockCommand()
+      );
+    } else {
+      await this.device.sendFeatureReport(
+        DS4_REPORT_IDS.SET_TEST_COMMAND,
+        buildNvsUnlockCommand()
+      );
+    }
+  }
+
   /**
    * Executes the full One-Click Hardware Calibration workflow in volatile RAM.
    */
   async runCenterCalibration(mode: CalibrationMode = 'QUICK_AUTO'): Promise<CalibrationComparison> {
     if (!this.verification.allowHardwareCalibration) {
       const msg =
-        'Hardware calibration is locked: controller is not a verified genuine Sony DualShock 4.';
+        'Hardware calibration is locked: controller is not a verified genuine Sony DualShock 4 or DualSense.';
       this.emit({ step: 'ERROR', error: msg, prompt: 'Calibration Blocked', subtext: msg });
       throw new Error(msg);
     }
@@ -310,25 +369,15 @@ export class CalibrationFsm {
       if (this.aborted) throw new Error('Calibration canceled.');
 
       // 2. Best-effort NVS lock (volatile RAM only) before starting calibration.
-      // DS4 boots into temporary flash-mirror mode by default.
+      // DS4/DualSense boot into temporary flash-mirror mode by default.
       try {
-        await this.device.sendFeatureReport(
-          DS4_REPORT_IDS.SET_TEST_COMMAND,
-          buildNvsLockCommand()
-        );
+        await this.sendNvsLock();
       } catch {
-        // Proceed with volatile 0x90 calibration if 0xA0 lock is already set
+        // Proceed with volatile calibration if NVS lock is already set
       }
 
-      // 3. Start DS4 hardware stick center calibration
-      await this.device.sendFeatureReport(
-        DS4_REPORT_IDS.SET_CALIBRATION_COMMAND,
-        buildCalibCommand(
-          CALIB_ACTION.START,
-          CALIB_DEVICE.ANALOG_STICK,
-          STICK_CALIB_TARGET.CENTER
-        )
-      );
+      // 3. Start hardware stick center calibration (DS4 SET 0x90 / DualSense SET 0x82)
+      await this.sendCalibCmd(CALIB_ACTION.START, STICK_CALIB_TARGET.CENTER);
 
       // 4. Take 4 velocity-gated center samples
       const requireFlick = mode === 'GUIDED_4_CORNER';
@@ -353,26 +402,12 @@ export class CalibrationFsm {
         await this.waitForVelocitySettle(requireFlick);
         if (this.aborted) throw new Error('Calibration canceled.');
 
-        await this.device.sendFeatureReport(
-          DS4_REPORT_IDS.SET_CALIBRATION_COMMAND,
-          buildCalibCommand(
-            CALIB_ACTION.MEASURE,
-            CALIB_DEVICE.ANALOG_STICK,
-            STICK_CALIB_TARGET.CENTER
-          )
-        );
+        await this.sendCalibCmd(CALIB_ACTION.MEASURE, STICK_CALIB_TARGET.CENTER);
         await sleep(120);
       }
 
       // 5. Stop and apply to volatile RAM flash-mirror
-      await this.device.sendFeatureReport(
-        DS4_REPORT_IDS.SET_CALIBRATION_COMMAND,
-        buildCalibCommand(
-          CALIB_ACTION.STOP,
-          CALIB_DEVICE.ANALOG_STICK,
-          STICK_CALIB_TARGET.CENTER
-        )
-      );
+      await this.sendCalibCmd(CALIB_ACTION.STOP, STICK_CALIB_TARGET.CENTER);
 
       // 6. Post-calibration verification scan
       this.emit({
@@ -446,27 +481,13 @@ export class CalibrationFsm {
     });
 
     try {
-      await this.device.sendFeatureReport(
-        DS4_REPORT_IDS.SET_CALIBRATION_COMMAND,
-        buildCalibCommand(
-          CALIB_ACTION.START,
-          CALIB_DEVICE.ANALOG_STICK,
-          STICK_CALIB_TARGET.MIN_MAX
-        )
-      );
+      await this.sendCalibCmd(CALIB_ACTION.START, STICK_CALIB_TARGET.MIN_MAX);
 
       await new Promise<void>((resolve) => {
         this.rangeDoneResolver = resolve;
       });
 
-      await this.device.sendFeatureReport(
-        DS4_REPORT_IDS.SET_CALIBRATION_COMMAND,
-        buildCalibCommand(
-          CALIB_ACTION.STOP,
-          CALIB_DEVICE.ANALOG_STICK,
-          STICK_CALIB_TARGET.MIN_MAX
-        )
-      );
+      await this.sendCalibCmd(CALIB_ACTION.STOP, STICK_CALIB_TARGET.MIN_MAX);
 
       this.emit({
         step: 'VOLATILE_READY',
@@ -483,7 +504,7 @@ export class CalibrationFsm {
   }
 
   /**
-   * Commits active volatile RAM calibration permanently into DualShock 4 NVS flash,
+   * Commits active volatile RAM calibration permanently into controller NVS flash,
    * then immediately re-locks NVS back to temporary RAM mode for safety.
    */
   async commitToNvs(): Promise<void> {
@@ -494,42 +515,33 @@ export class CalibrationFsm {
       throw new Error('Run volatile RAM calibration and verify results before committing to NVS.');
     }
 
+    const label = this.controllerLabel();
     this.emit({
       step: 'COMMITTING_NVS',
-      prompt: 'Writing calibration permanently to DualShock 4 NVS flash...',
+      prompt: `Writing calibration permanently to ${label} NVS flash...`,
       subtext: 'Do not disconnect the USB cable.',
       error: null,
     });
 
     try {
       // 1. Unlock NVS flash-mirror -> permanent write
-      await this.device.sendFeatureReport(
-        DS4_REPORT_IDS.SET_TEST_COMMAND,
-        buildNvsUnlockCommand()
-      );
+      await this.sendNvsUnlock();
       await sleep(180);
 
       // 2. Immediately re-lock flash-mirror back to temporary RAM mode for future safety
-      await this.device.sendFeatureReport(
-        DS4_REPORT_IDS.SET_TEST_COMMAND,
-        buildNvsLockCommand()
-      );
+      await this.sendNvsLock();
 
       this.emit({
         step: 'COMMITTED',
         progressPct: 100,
         prompt: 'Calibration permanently saved to controller NVS!',
-        subtext:
-          'Your DualShock 4 will now retain this stick calibration on PS4, PS5, and PC. Flash-mirror has been safely re-locked.',
+        subtext: `Your ${label} will now retain this stick calibration on PS4, PS5, and PC. Flash-mirror has been safely re-locked.`,
         canCommitNvs: false,
       });
     } catch (err) {
       // Best-effort re-lock if anything failed mid-write
       try {
-        await this.device.sendFeatureReport(
-          DS4_REPORT_IDS.SET_TEST_COMMAND,
-          buildNvsLockCommand()
-        );
+        await this.sendNvsLock();
       } catch {
         // Ignore secondary lock error
       }

@@ -68,11 +68,11 @@ export function DeviceHeader({
                 DualShock AI Calibrator
               </h1>
               <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-tabular text-[10px] font-medium text-cyan-400">
-                v1.0
+                v1.1
               </span>
             </div>
             <p className="text-xs text-zinc-500">
-              WebHID Hardware Calibration &amp; 10x Drift Telemetry Lab
+              WebHID Hardware Calibration (DS4 &amp; DualSense) &amp; 10x Drift Telemetry Lab
             </p>
           </div>
         </div>
@@ -119,7 +119,11 @@ export function DeviceHeader({
                   <ShieldAlert className="h-3.5 w-3.5" />
                 )}
                 <span>
-                  {verification.allowHardwareCalibration ? 'Genuine Sony DS4' : 'Read-Only / Clone'}
+                  {verification.allowHardwareCalibration
+                    ? verification.status === 'GENUINE_DUALSENSE'
+                      ? 'Genuine Sony DualSense'
+                      : 'Genuine Sony DS4'
+                    : 'Read-Only / Clone'}
                 </span>
               </div>
             )}
@@ -155,7 +159,7 @@ export function DeviceHeader({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Plug className="h-3.5 w-3.5" />
-                Connect DS4 (USB)
+                Connect DS4 / DualSense
               </button>
               <button
                 type="button"

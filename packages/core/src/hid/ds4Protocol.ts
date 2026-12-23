@@ -23,6 +23,15 @@ export const DS4_REPORT_IDS = {
   GET_FIRM_INFO: 0xa3,
 } as const;
 
+export const DUALSENSE_REPORT_IDS = {
+  INPUT_USB: 0x01,
+  GET_FIRM_INFO: 0x20,
+  SET_NVS_COMMAND: 0x80,
+  GET_NVS_STATUS: 0x81,
+  SET_CALIBRATION_COMMAND: 0x82,
+  GET_CALIBRATION_STATE: 0x83,
+} as const;
+
 export const CALIB_ACTION = {
   START: 1,
   STOP: 2,
@@ -238,6 +247,115 @@ export function parseFirmwareInfoA3(data: DataView, includesReportId = false): F
   const buildTime = decoder.decode(bytes.subarray(16, 32)).replace(/\0+$/, '').trim();
   const hwVersion = data.getUint16(offset + 34, true);
   const fwVersion = data.getUint16(offset + 36, true);
+
+  return {
+    buildDate,
+    buildTime,
+    hwVersion,
+    fwVersion,
+    rawLength,
+  };
+}
+
+/**
+ * Parses a DualSense (0x0CE6) USB Input Report (Report ID 0x01).
+ * Without Report ID: bytes 0..3 = LX, LY, RX, RY; bytes 4..5 = L2, R2; byte 52 = battery status.
+ */
+export function parseDualSenseInputReport01(
+  data: DataView,
+  timestampMs: number,
+  includesReportId = false
+): TelemetryFrame {
+  const offset = includesReportId ? 1 : 0;
+  if (data.byteLength < offset + 10) {
+    throw new Error(`DualSense input report too short: ${data.byteLength} bytes`);
+  }
+
+  const lx = data.getUint8(offset + 0);
+  const ly = data.getUint8(offset + 1);
+  const rx = data.getUint8(offset + 2);
+  const ry = data.getUint8(offset + 3);
+  const l2 = data.getUint8(offset + 4);
+  const r2 = data.getUint8(offset + 5);
+
+  let batteryPct: number | null = null;
+  let usbCharging = false;
+
+  // Byte offset 52 (without Report ID) holds DualSense battery nibble & charging state
+  if (data.byteLength > offset + 52) {
+    const statusByte = data.getUint8(offset + 52);
+    const chargeState = (statusByte >> 4) & 0x0f;
+    const level = Math.min(10, statusByte & 0x0f);
+    usbCharging = chargeState === 1 || chargeState === 2;
+    batteryPct = chargeState === 2 ? 100 : Math.min(100, Math.round((level / 10) * 100));
+  }
+
+  return {
+    timestampMs,
+    raw: { lx, ly, rx, ry },
+    norm: {
+      lx: normalizeAxis(lx),
+      ly: normalizeAxis(ly),
+      rx: normalizeAxis(rx),
+      ry: normalizeAxis(ry),
+    },
+    l2,
+    r2,
+    batteryPct,
+    usbCharging,
+  };
+}
+
+/**
+ * Builds the payload for DualSense Feature Report SET 0x82 (stick calibration).
+ * Verified from dualshock-tools/ds4-tools (ds5-calibration-tool.py): [action, deviceId, targetId].
+ */
+export function buildDualSenseCalibCommand(
+  action: CalibAction,
+  device: CalibDevice,
+  target: StickCalibTarget
+): Uint8Array {
+  return new Uint8Array([action, device, target]);
+}
+
+/**
+ * Builds DualSense Feature Report SET 0x80 payload to unlock permanent NVS flash writes.
+ * Verified from dualshock-tools/ds4-tools: [0x03, 0x02, 0x65, 0x32, 0x40, 0x0C]
+ */
+export function buildDualSenseNvsUnlockCommand(): Uint8Array {
+  return new Uint8Array([0x03, 0x02, 0x65, 0x32, 0x40, 0x0c]);
+}
+
+/**
+ * Builds DualSense Feature Report SET 0x80 payload to lock NVS flash back to volatile RAM mode.
+ * Verified from dualshock-tools/ds4-tools: [0x03, 0x01]
+ */
+export function buildDualSenseNvsLockCommand(): Uint8Array {
+  return new Uint8Array([0x03, 0x01]);
+}
+
+/**
+ * Parses DualSense Feature Report GET 0x20 (firmware build date, time, hw/fw info).
+ * Layout (without Report ID): build_date[11] at 0..11, build_time[8] at 11..19,
+ * fw_type uint16 at 19, sw_series uint16 at 21, hardware_info uint32 at 23, main_fw_version uint32 at 27.
+ */
+export function parseDualSenseFirmwareInfo20(
+  data: DataView,
+  includesReportId = false
+): FirmwareInfo {
+  const offset = includesReportId ? 1 : 0;
+  const rawLength = data.byteLength - offset;
+  if (rawLength < 31) {
+    throw new Error(`GET 0x20 DualSense firmware report too short: ${rawLength} bytes`);
+  }
+
+  const decoder = new TextDecoder('ascii');
+  const bytes = new Uint8Array(data.buffer, data.byteOffset + offset, rawLength);
+
+  const buildDate = decoder.decode(bytes.subarray(0, 11)).replace(/\0+$/, '').trim();
+  const buildTime = decoder.decode(bytes.subarray(11, 19)).replace(/\0+$/, '').trim();
+  const hwVersion = data.getUint32(offset + 23, true) & 0xffff;
+  const fwVersion = data.getUint32(offset + 27, true) & 0xffff;
 
   return {
     buildDate,

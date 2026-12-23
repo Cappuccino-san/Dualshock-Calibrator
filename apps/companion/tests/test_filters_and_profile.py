@@ -3,13 +3,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ds4_companion.ds4_hid import parse_ds4_usb_report
+from ds4_companion.ds4_hid import parse_ds4_usb_report, parse_dualsense_usb_report
 from ds4_companion.filters import (
     DeadzoneConfig,
     OneEuroStickFilter,
     ZuptBiasTracker,
     apply_deadzone_filter,
 )
+from ds4_companion.game_profiles import GameProfileManager
 from ds4_companion.profile_loader import load_snapshot_profile
 
 
@@ -73,6 +74,32 @@ class TestCompanionFiltersAndProfile(unittest.TestCase):
         self.assertEqual(state.l2, 200)
         self.assertEqual(state.r2, 150)
 
+    def test_parse_dualsense_usb_report_01(self) -> None:
+        report = bytearray(64)
+        report[0] = 0x01
+        report[1] = 0    # LX = -1.0
+        report[2] = 255  # LY = +1.0
+        report[3] = 128
+        report[4] = 128
+        report[5] = 220  # L2 analog
+        report[6] = 110  # R2 analog
+        report[8] = 0x40 | 0x02  # Circle pressed, D-pad East
+        report[9] = 0x01 | 0x20  # L1 + Options
+        report[10] = 0x01  # PS button
+
+        state = parse_dualsense_usb_report(bytes(report))
+        self.assertIsNotNone(state)
+        assert state is not None
+        self.assertAlmostEqual(state.lx, -1.0, places=4)
+        self.assertAlmostEqual(state.ly, 1.0, places=4)
+        self.assertEqual(state.l2, 220)
+        self.assertEqual(state.r2, 110)
+        self.assertTrue(state.circle)
+        self.assertEqual(state.dpad, 2)
+        self.assertTrue(state.l1)
+        self.assertTrue(state.options)
+        self.assertTrue(state.ps)
+
     def test_load_exported_web_snapshot_json(self) -> None:
         sample = {
             "schemaVersion": "1.0.0",
@@ -104,6 +131,43 @@ class TestCompanionFiltersAndProfile(unittest.TestCase):
             self.assertAlmostEqual(prof.left.elliptical_x, 0.082)
             self.assertAlmostEqual(prof.left.elliptical_y, 0.041)
             self.assertAlmostEqual(prof.right.radial, 0.035)
+
+    def test_game_profile_manager_auto_switch_and_manual_override(self) -> None:
+        cfg = {
+            "autoSwitch": True,
+            "profiles": [
+                {"name": "Default", "executables": [], "shape": "elliptical", "oneEuro": True, "zupt": False},
+                {"name": "FPS", "executables": ["r5apex.exe", "cod.exe"], "shape": "elliptical", "oneEuro": False, "zupt": False},
+                {"name": "Racing", "executables": ["rocketleague.exe"], "shape": "radial", "oneEuro": True, "zupt": True},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "game_profiles.json"
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+            mgr = GameProfileManager.from_json_file(cfg_path)
+
+            # Case-insensitive foreground match
+            r1 = mgr.resolve_for_process("R5Apex.EXE")
+            self.assertEqual(r1.entry.name, "FPS")
+            self.assertEqual(r1.matched_exe, "r5apex.exe")
+            self.assertFalse(r1.entry.one_euro)
+
+            # Unknown process falls back to Default
+            r2 = mgr.resolve_for_process("notepad.exe")
+            self.assertEqual(r2.entry.name, "Default")
+            self.assertIsNone(r2.matched_exe)
+
+            # Manual override disables auto-switch
+            r3 = mgr.select_manual("Racing")
+            self.assertEqual(r3.entry.name, "Racing")
+            self.assertFalse(mgr.auto_switch)
+            self.assertTrue(r3.entry.zupt)
+
+            # Re-enabling auto-switch restores process matching
+            mgr.set_auto_switch(True)
+            r4 = mgr.resolve_for_process("RocketLeague.exe")
+            self.assertEqual(r4.entry.name, "Racing")
+            self.assertEqual(r4.matched_exe, "rocketleague.exe")
 
 
 if __name__ == "__main__":

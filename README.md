@@ -80,25 +80,24 @@ Dualshock-Calibrator/
 Every push and pull request runs automated CI gates across both the TypeScript core/web app and the Python companion:
 
 ```powershell
-# TypeScript typecheck, 18 Vitest core unit tests, and production bundle
+# TypeScript typecheck, 22 Vitest core unit tests (DS4 + DualSense), and production bundle
 npm run typecheck
 npm run test
 npm run build
 
-# Python companion unit tests (5 tests covering filters, ZUPT, HID parsing, JSON loader)
+# Python companion unit tests (7 tests covering filters, ZUPT, DS4/DualSense HID, game profiles)
 python -m unittest discover -s apps/companion/tests -t apps/companion -v
 ```
 
-## Latest Release Highlights (`v1.0.0`)
-- Verified end-to-end on genuine Sony DualShock 4 v2 (`0x054C:0x09CC`) over Windows WebHID with descriptor-aware feature-report auto-padding.
-- Jitter-tolerant auto-sampling fallback (`1.5s`) + manual override for worn potentiometers.
-- 0-click WebHID auto-reconnect for paired controllers + 2-click `1-Click Full Optimize` → `Confirm & Save Permanently (NVS)` workflow.
-- Unified `DualShock-AI-Calibrator.bat` launcher serving the content-hashed production bundle on port `4173`.
+## Latest Release Highlights (`v1.1.0`)
+- **DualSense (`0x0CE6`) Protocol Support**: Full WebHID & Python companion USB report `0x01` parsing, genuine Sony `GET 0x20` firmware verification, volatile-RAM center/range calibration (`SET 0x82`), and safety-gated permanent NVS flash commit (`SET 0x80` unlock → immediate re-lock).
+- **Per-Game Profile Switcher & Windows System-Tray GUI**: Automatic Win32 foreground-process profile switching (`data/profiles/game_profiles.example.json`) plus a `pystray` + `Pillow` system-tray menu for 1-click profile switching, Pause/Resume, and live 1-Euro/ZUPT toggles (`--tray`).
+- **Automated GitHub Release Packaging**: Tagging `v*.*.*` triggers `.github/workflows/release.yml`, verifying CI and publishing a standalone Windows x64 companion binary (`DualShock-AI-Companion-windows-x64.exe`), production web bundle `.zip`, and `SHA256SUMS.txt`.
 
 ## Roadmap
-- [ ] DualSense (`0x0CE6`) telemetry & calibration protocol support
-- [ ] Automated GitHub Release packaging with standalone Windows companion binary
-- [ ] Per-game profile switcher and system-tray GUI for the Windows Companion
+- [x] DualSense (`0x0CE6`) telemetry & calibration protocol support
+- [x] Automated GitHub Release packaging with standalone Windows companion binary
+- [x] Per-game profile switcher and system-tray GUI for the Windows Companion
 
 ## License
 
