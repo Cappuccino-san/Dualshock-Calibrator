@@ -88,11 +88,11 @@ jobs:
           Copy-Item "apps/companion/dist/DualShock-AI-Companion-windows-x64.exe" "release_assets/" -Force
           Copy-Item "data/profiles/game_profiles.example.json" "release_assets/" -Force
 
-          $hashes = Get-ChildItem -Path release_assets -File | Sort-Object Name | ForEach-Object {
+          $hashes = @(Get-ChildItem -Path release_assets -File | Sort-Object Name | ForEach-Object {
             $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$h  $($_.Name)"
-          }
-          [System.IO.File]::WriteAllLines((Resolve-Path "release_assets").Path + "\SHA256SUMS.txt", $hashes, [System.Text.UTF8Encoding]::new($false))
+          })
+          Set-Content -Path "release_assets/SHA256SUMS.txt" -Value $hashes -Encoding utf8NoBOM
           Get-Content release_assets/SHA256SUMS.txt
 
       - name: Publish GitHub Release

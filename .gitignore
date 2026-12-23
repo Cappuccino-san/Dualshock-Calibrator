@@ -25,6 +25,7 @@ coverage/
 # Local user diagnostic exports & logs
 diagnostics/
 data/profiles/*.json
+!data/profiles/game_profiles.example.json
 data/profiles/*.xml
 *.log
 

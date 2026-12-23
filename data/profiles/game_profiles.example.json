@@ -1,0 +1,39 @@
+{
+  "autoSwitch": true,
+  "profiles": [
+    {
+      "name": "Default (Balanced)",
+      "executables": [],
+      "profilePath": "../../diagnostics/ds4_diagnostic_latest.json",
+      "shape": "elliptical",
+      "oneEuro": true,
+      "zupt": false
+    },
+    {
+      "name": "FPS Competitive",
+      "executables": [
+        "cod.exe",
+        "r5apex.exe",
+        "valorant-win64-shipping.exe",
+        "cs2.exe",
+        "fortniteclient-win64-shipping.exe"
+      ],
+      "profilePath": "../../diagnostics/ds4_diagnostic_latest.json",
+      "shape": "elliptical",
+      "oneEuro": true,
+      "zupt": false
+    },
+    {
+      "name": "Precision / Racing",
+      "executables": [
+        "rocketleague.exe",
+        "forzahorizon5.exe",
+        "f1_24.exe"
+      ],
+      "profilePath": "../../diagnostics/ds4_diagnostic_latest.json",
+      "shape": "radial",
+      "oneEuro": true,
+      "zupt": true
+    }
+  ]
+}
